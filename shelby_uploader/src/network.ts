@@ -11,7 +11,7 @@ export const NETWORK_PRESETS: Record<string, NetworkProfile> = {
   shelbynet: {
     name: "shelbynet",
     networkType: "shelbynet",
-    rpcUrl: "https://shelby.shelbynet.shelby.xyz/shelby",
+    rpcUrl: "https://api.shelbynet.shelby.xyz/shelby",
     aptosRpcUrl: "https://api.shelbynet.shelby.xyz/v1",
     contractAddress: "0x797570358c2208ce0e225f07fe727174c9cc4500072967dd963e645c95c2a07d",
     locationHint: "shelbynet-1",

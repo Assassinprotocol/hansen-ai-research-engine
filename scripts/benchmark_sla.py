@@ -20,7 +20,7 @@ NETWORK_PRESETS = {
     "shelbynet": {
         "name": "shelbynet",
         "network_type": "shelbynet",
-        "rpc_url": "https://shelby.shelbynet.shelby.xyz/shelby",
+        "rpc_url": "https://api.shelbynet.shelby.xyz/shelby",
         "aptos_rpc_url": "https://api.shelbynet.shelby.xyz/v1",
         "contract_address": "0x797570358c2208ce0e225f07fe727174c9cc4500072967dd963e645c95c2a07d",
     },
@@ -60,7 +60,7 @@ def get_network_config(target=None):
 
 _NET = get_network_config()
 DEFAULT_ACCOUNT = _NET.get("contract_address", "0x797570358c2208ce0e225f07fe727174c9cc4500072967dd963e645c95c2a07d")
-DEFAULT_RPC_URL = _NET.get("rpc_url", "https://shelby.shelbynet.shelby.xyz/shelby")
+DEFAULT_RPC_URL = _NET.get("rpc_url", "https://api.shelbynet.shelby.xyz/shelby")
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_TRACKER_FILE = os.path.join(BASE_DIR, "data", "upload_tracker.json")
 DEFAULT_REPORT_FILE = os.path.join(BASE_DIR, "data", "sla_benchmark_latest.json")

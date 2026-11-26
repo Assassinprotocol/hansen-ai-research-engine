@@ -12,7 +12,7 @@ NETWORK_PRESETS = {
     "shelbynet": {
         "name": "shelbynet",
         "network_type": "shelbynet",
-        "rpc_url": "https://shelby.shelbynet.shelby.xyz/shelby",
+        "rpc_url": "https://api.shelbynet.shelby.xyz/shelby",
         "aptos_rpc_url": "https://api.shelbynet.shelby.xyz/v1",
         "contract_address": "0x797570358c2208ce0e225f07fe727174c9cc4500072967dd963e645c95c2a07d",
     },

@@ -12,7 +12,7 @@ SYSTEM_STAGE = "Core Engine Prototype"
 # LLM PROVIDER
 # =============================
 
-LLM_PROVIDER = "local_llama"
+LLM_PROVIDER = "groq_cloud"
 
 # =============================
 # PATHS

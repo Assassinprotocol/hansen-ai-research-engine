@@ -53,29 +53,23 @@ function loadOrCreateSigner(): Account {
 const signer = loadOrCreateSigner();
 
 function initShelbyClient(): ShelbyNodeClient {
-  if (cfg.networkType === "custom") {
-    log("INFO", "Initializing ShelbyNodeClient with custom endpoints", {
-      network: cfg.networkName,
-      rpcUrl: cfg.rpcUrl,
-      aptosRpcUrl: cfg.aptosRpcUrl,
-    });
-    return new ShelbyNodeClient({
-      network: Network.CUSTOM,
-      apiKey: SHELBY_API_KEY,
-      locationHint: cfg.locationHint,
-      aptos: {
-        fullnode: cfg.aptosRpcUrl,
-      },
-      rpc: {
-        baseUrl: cfg.rpcUrl,
-        apiKey: SHELBY_API_KEY,
-      },
-    });
-  }
-  return new ShelbyNodeClient({
-    network: cfg.networkType as any,
+  const common = {
     apiKey: SHELBY_API_KEY,
     locationHint: cfg.locationHint,
+    rpc: {
+      baseUrl: cfg.rpcUrl,
+      apiKey: SHELBY_API_KEY,
+    },
+    ...(cfg.aptosRpcUrl ? { aptos: { fullnode: cfg.aptosRpcUrl } } : {}),
+  };
+  log("INFO", "Initializing ShelbyNodeClient", {
+    network: cfg.networkName,
+    rpcUrl: cfg.rpcUrl,
+    aptosRpcUrl: cfg.aptosRpcUrl,
+  });
+  return new ShelbyNodeClient({
+    network: (cfg.networkType === "custom" ? Network.CUSTOM : cfg.networkType) as any,
+    ...common,
   });
 }
 
@@ -87,6 +81,25 @@ for (const dir of [cfg.uploadedDir, cfg.failedDir]) {
 
 const retryCount = new Map<string, number>();
 const processing = new Set<string>();
+const queued = new Set<string>();
+let uploadChain: Promise<void> = Promise.resolve();
+
+/** Serialize uploadFile calls so the single Aptos signer never collides on sequence_number. */
+function enqueueUpload(filePath: string): Promise<void> {
+  if (queued.has(filePath) || processing.has(path.basename(filePath))) {
+    return uploadChain;
+  }
+  queued.add(filePath);
+  uploadChain = uploadChain
+    .then(() => {
+      queued.delete(filePath);
+      return uploadFile(filePath);
+    })
+    .catch(() => {
+      queued.delete(filePath);
+    });
+  return uploadChain;
+}
 
 let trackerPromise = Promise.resolve();
 
@@ -460,20 +473,21 @@ async function fundSignerOnce(reason = "manual"): Promise<void> {
       20_000,
       "fundAccountWithAPT"
     );
-    log("INFO", "Funded signer with testnet APT");
+    log("INFO", "Funded signer with 1.0 testnet APT");
     cachedBalanceApt = null;
   } catch (err) {
-    log("WARN", "APT funding skipped", { error: (err as Error).message });
+    log("WARN", "APT funding skipped/failed", { error: (err as Error).message });
   }
+
   try {
     await withTimeout(
       client.fundAccountWithShelbyUSD({ address: signer.accountAddress, amount: 100_000_000 }),
       20_000,
       "fundAccountWithShelbyUSD"
     );
-    log("INFO", "Funded signer with ShelbyUSD");
+    log("INFO", "Funded signer with 1.0 ShelbyUSD");
   } catch (err) {
-    log("WARN", "ShelbyUSD funding skipped", { error: (err as Error).message });
+    log("WARN", "ShelbyUSD funding skipped/failed", { error: (err as Error).message });
   }
 }
 
@@ -560,6 +574,7 @@ async function recordOnChainAttestation(
 }
 
 async function uploadFile(filePath: string): Promise<void> {
+  if (!fs.existsSync(filePath)) return;
   const filename = path.basename(filePath);
 
   if (processing.has(filename)) return;
@@ -581,7 +596,7 @@ async function uploadFile(filePath: string): Promise<void> {
       cooldownSecs: cfg.balanceCacheTtlMs / 1000,
     });
     if (process.env.SHELBY_AUTO_FAUCET === "true") {
-      await fundSignerOnce();
+      await fundSignerOnce("gas_guard_trigger");
     }
     processing.delete(filename);
     return;
@@ -800,10 +815,11 @@ async function uploadFile(filePath: string): Promise<void> {
 
     pruneUploadedDir();
   } catch (err) {
-    const e = err as { response?: { status: number; data: unknown }; message: string };
+    const e = err as { response?: { status: number; data: unknown }; message?: string; cause?: any };
+    const causeMsg = e?.cause ? (e.cause.code || e.cause.message || String(e.cause)) : "";
     const detail = e.response
       ? `HTTP ${e.response.status}: ${JSON.stringify(e.response.data)}`
-      : e.message;
+      : `${e.message || String(err)}${causeMsg ? ` (${causeMsg})` : ""}`;
 
     log("WARN", `Upload failed (attempt ${attempts})`, { file: filename, error: detail });
 
@@ -881,7 +897,7 @@ async function scan(): Promise<void> {
 
   log("INFO", `Scan found ${snapshots.length} pending snapshot(s)`);
   for (const snap of snapshots) {
-    await uploadFile(snap.path);
+    await enqueueUpload(snap.path);
   }
 }
 
@@ -896,7 +912,7 @@ watcher.on("add", async (filePath: string) => {
   const filename = path.basename(filePath);
   if (!WATCH_REGEX.test(filename) || filename === "snapshot_state.json" || filename.endsWith("_meta.json")) return;
   log("INFO", "New snapshot detected", { file: filename });
-  await uploadFile(filePath);
+  await enqueueUpload(filePath);
 });
 
 watcher.on("error", (err: unknown) => {
@@ -950,7 +966,10 @@ log("INFO", "Shelby uploader started", {
 
 (async () => {
   await checkSignerBalance();
-  await fundSignerOnce();
+  const startBal = await getSignerBalanceApt(true).catch(() => 0);
+  if (startBal < cfg.minSignerBalanceApt) {
+    await fundSignerOnce("startup_balance_low");
+  }
   reclaimFailedUploads();
   rehydrateVerificationQueue();
   pruneUploadedDir();
